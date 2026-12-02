@@ -1,5 +1,3 @@
 streamlit
-streamlit-code-editor
 streamlit-execute
-streamlit-bubble-chat
 google-genai

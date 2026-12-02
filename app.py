@@ -1,7 +1,5 @@
 import streamlit as st
-from code_editor import code_editor
 import streamlit_execute as se
-from streamlit_bubble_chat import bubble_chat
 from google import genai
 
 # ---------- Page Config ----------
@@ -16,7 +14,7 @@ TOPICS = {
     },
     "2. Lists & Dicts (Most Important)": {
         "video": "https://www.youtube.com/watch?v=W8KRzm-HUcc",
-        "starter": "# List = ordered data, Dict = key-value pairs\nscores = [85, 92, 78]\nstudent = {\"name\": \"Ali\", \"score\": 92}\nprint(scores[1])  # 92\nprint(student[\"name\"])\n",
+        "starter": "# List = ordered data, Dict = key-value pairs\nscores = [85, 92, 78]\nstudent = {\"name\": \"Tejas\", \"score\": 92}\nprint(scores[1])  # 92\nprint(student[\"name\"])\n",
         "key_point": "Data preprocessing and model input/output in ML all rely on these two."
     },
     "3. Control Flow (if / for)": {
@@ -41,105 +39,123 @@ st.sidebar.title("🐍 Python 2-Day Crash")
 st.sidebar.caption("For AI/ML students, syntax only")
 selected = st.sidebar.radio("Select Topic", list(TOPICS.keys()))
 
-# ---------- Main Area ----------
-topic = TOPICS[selected]
-st.header(selected)
-st.info(f"💡 **Key Point**: {topic['key_point']}")
+lesson_column, chat_column = st.columns([2, 1], gap="large")
 
-# Video Area
-with st.expander("📺 Related Video (watch at 1.5x speed)", expanded=False):
-    st.video(topic["video"])
+with lesson_column:
+    # ---------- Main Area ----------
+    topic = TOPICS[selected]
+    st.header(selected)
+    st.info(f"💡 **Key Point**: {topic['key_point']}")
 
-st.divider()
+    with st.expander("📺 Related Video (watch at 1.5x speed)", expanded=False):
+        st.video(topic["video"])
 
-# ---------- Code Editor + Execution ----------
-st.subheader("⌨️ Practice Terminal")
+    st.divider()
+    st.subheader("⌨️ Practice Terminal")
 
-# Initialize editor session state
-if "editor_content" not in st.session_state:
-    st.session_state.editor_content = topic["starter"]
+    if "editor_content" not in st.session_state:
+        st.session_state.editor_content = topic["starter"]
 
-# If topic switched, reset starter code
-if st.session_state.get("last_topic") != selected:
-    st.session_state.editor_content = topic["starter"]
-    st.session_state.last_topic = selected
+    if st.session_state.get("last_topic") != selected:
+        st.session_state.editor_content = topic["starter"]
+        st.session_state.last_topic = selected
 
-# Code editor component
-response = code_editor(
-    st.session_state.editor_content,
-    lang="python",
-    height=[12, 20],
-    allow_reset=True,
-    response_mode="debounce",
-    buttons=[{
-        "name": "Run",
-        "feather": "Play",
-        "primary": True,
-        "hasText": True,
-        "showWithIcon": True,
-        "commands": ["submit"],
-        "style": {"bottom": "0.44rem", "right": "0.4rem"}
-    }],
-    key="editor"
-)
+    if "execution_id" not in st.session_state:
+        st.session_state.execution_id = 0
+    if "pending_execution" not in st.session_state:
+        st.session_state.pending_execution = None
+    if "execution_result" not in st.session_state:
+        st.session_state.execution_result = None
 
-# Update session state when user edits
-if response["text"]:
-    st.session_state.editor_content = response["text"]
+    with st.form("practice_form"):
+        st.text_area(
+            "Python code",
+            key="editor_content",
+            height=280,
+            help="Write your Python code here, then click Run."
+        )
+        run_code = st.form_submit_button("Run", type="primary")
 
-# Execute when Run button is clicked
-if response["type"] == "submit":
+    if run_code:
+        st.session_state.execution_id += 1
+        st.session_state.pending_execution = st.session_state.editor_content
+        st.session_state.execution_result = None
+
+    se.init()
+    se.connect()
+
+    if st.session_state.pending_execution is not None:
+        result = se.run(
+            st.session_state.pending_execution,
+            key=f"practice-run-{st.session_state.execution_id}"
+        )
+        if result.get("status") in {"success", "error"}:
+            st.session_state.execution_result = result
+            st.session_state.pending_execution = None
+
     st.subheader("Output")
-    with st.spinner("Executing..."):
-        try:
-            result = se.init(st.session_state.editor_content)
-            st.code(result, language="text")
-        except Exception as e:
-            st.error(f"Execution error: {e}")
+    with st.container(height=180, border=True):
+        if st.session_state.pending_execution is not None:
+            st.info("Running code in the browser...")
+        elif st.session_state.execution_result is None:
+            st.caption("Run your code to see output here.")
+        else:
+            result = st.session_state.execution_result
+            stdout = result.get("stdout", "")
+            value = result.get("value")
+            if stdout:
+                st.code(stdout, language="text")
+            if result.get("status") == "error":
+                st.error("Your code raised an error.")
+                st.code(str(value), language="text")
+            elif value is not None and value != "":
+                st.markdown("**Returned value**")
+                st.code(str(value), language="text")
+            elif not stdout:
+                st.caption("No output. Use print(...) to display a result.")
 
-st.divider()
+    st.divider()
 
-# ---------- Floating Chatbot (Gemini) ----------
-# Initialize chat history
+# ---------- Chatbot ----------
 if "chat_messages" not in st.session_state:
     st.session_state.chat_messages = [
-        {"role": "assistant", "content": "Hi. Ask me Python questions. Keep it brief. No long essays."}
+        {"role": "assistant", "content": "Hi! Ask me a Python question."}
     ]
 
-def handle_chat():
-    user_text = st.session_state.doubt_chat.new_message
-    if not user_text:
-        return
+with chat_column:
+    st.subheader("💬 Doubt Clearing")
 
-    st.session_state.chat_messages.append({"role": "user", "content": user_text})
+    with st.container(height=400, border=True):
+        for message in st.session_state.chat_messages:
+            with st.chat_message(message["role"]):
+                st.markdown(message["content"])
 
-    # Call Gemini
-    try:
-        api_key = st.secrets.get("GEMINI_API_KEY", "")
-        if not api_key:
-            reply = "API Key not configured. Add GEMINI_API_KEY in secrets."
-        else:
-            client = genai.Client(api_key=api_key)
-            # Build conversation history
-            history = "\n".join([
-                f"{m['role']}: {m['content']}"
-                for m in st.session_state.chat_messages[-6:]  # Only last 3 rounds
-            ])
-            prompt = f"You are a Python teaching assistant. Answer in concise English, max 3 sentences, direct solution. Conversation history:\n{history}\n\nStudent question: {user_text}"
-            resp = client.models.generate_content(
-                model="gemini-3.5-flash-lite",
-                contents=prompt
-            )
-            reply = resp.text
-    except Exception as e:
-        reply = f"Request failed: {str(e)[:100]}"
+    user_text = st.chat_input("Ask a question")
+    if user_text:
+        st.session_state.chat_messages.append({"role": "user", "content": user_text})
 
-    st.session_state.chat_messages.append({"role": "assistant", "content": reply})
+        try:
+            api_key = st.secrets.get("GEMINI_API_KEY", "")
+            if not api_key:
+                reply = "API key not configured. Add GEMINI_API_KEY to Streamlit secrets."
+            else:
+                client = genai.Client(api_key=api_key)
+                history = "\n".join(
+                    f"{message['role']}: {message['content']}"
+                    for message in st.session_state.chat_messages[-6:]
+                )
+                prompt = (
+                    "You are a Python teaching assistant. Answer in concise English, "
+                    "max 3 sentences, direct solution. Conversation history:\n"
+                    f"{history}\n\nStudent question: {user_text}"
+                )
+                response = client.models.generate_content(
+                    model="gemini-3.5-flash-lite",
+                    contents=prompt
+                )
+                reply = response.text or "I couldn't generate a response. Please try again."
+        except Exception as error:
+            reply = f"Request failed: {str(error)[:100]}"
 
-# Mount floating chat
-bubble_chat(
-    messages=st.session_state.chat_messages,
-    key="doubt_chat",
-    window_title="Doubt Clarification",
-    on_message=handle_chat,
-)
+        st.session_state.chat_messages.append({"role": "assistant", "content": reply})
+        st.rerun()
