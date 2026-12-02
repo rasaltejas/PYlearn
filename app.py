@@ -125,9 +125,9 @@ def handle_chat():
                 f"{m['role']}: {m['content']}"
                 for m in st.session_state.chat_messages[-6:]  # Only last 3 rounds
             ])
-            prompt = f"You are a Python teaching assistant. Answer in concise Chinese, max 3 sentences, direct solution. Conversation history:\n{history}\n\nStudent question: {user_text}"
+            prompt = f"You are a Python teaching assistant. Answer in concise English, max 3 sentences, direct solution. Conversation history:\n{history}\n\nStudent question: {user_text}"
             resp = client.models.generate_content(
-                model="gemini-2.0-flash",
+                model="gemini-3.5-flash-lite",
                 contents=prompt
             )
             reply = resp.text
